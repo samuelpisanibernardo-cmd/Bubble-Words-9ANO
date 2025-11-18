@@ -1,0 +1,518 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no"/>
+  <title>Bolhas de Sabão - Verdadeiro ou Falso</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      background: linear-gradient(to bottom, #89f7fe, #66a6ff);
+      height: 100vh;
+      overflow: hidden;
+      touch-action: none;
+      font-family: 'Segoe UI', sans-serif;
+    }
+    #ui {
+      position: absolute;
+      top: 20px;
+      left: 20px;
+      z-index: 20;
+      display: flex;
+      gap: 20px;
+    }
+    .ui-panel {
+      background: rgba(255, 255, 255, 0.8);
+      padding: 10px 16px;
+      border-radius: 12px;
+      font-weight: bold;
+      font-size: 18px;
+      box-shadow: 0 0 10px rgba(0,0,0,0.2);
+    }
+    #question {
+      position: absolute;
+      top: 70px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(255, 255, 255, 0.85);
+      padding: 16px 24px;
+      border-radius: 20px;
+      font-size: 24px;
+      text-align: center;
+      max-width: 90%;
+      width: 600px;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+      z-index: 10;
+      font-weight: 600;
+      color: #263238;
+    }
+    #gameCanvas {
+      display: block;
+    }
+    #gameOver {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      background: rgba(0,0,0,0.8);
+      display: none;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      color: white;
+      z-index: 30;
+    }
+    #finalScore {
+      font-size: 40px;
+      margin-bottom: 20px;
+      text-shadow: 0 0 15px gold;
+    }
+    #restartBtn {
+      padding: 14px 36px;
+      font-size: 24px;
+      background: linear-gradient(to bottom, #ffcc00, #ff9900);
+      border: none;
+      border-radius: 50px;
+      color: #333;
+      font-weight: bold;
+      cursor: pointer;
+      box-shadow: 0 0 20px rgba(255,255,0,0.6);
+    }
+    #restartBtn:hover {
+      transform: scale(1.05);
+      box-shadow: 0 0 30px gold;
+    }
+  </style>
+</head>
+<body>
+
+<div id="ui">
+  <div class="ui-panel">⭐ Pontos: <span id="score">0</span></div>
+  <div class="ui-panel">❤️ Vidas: <span id="lives">3</span></div>
+</div>
+
+<div id="question">O sujeito é o termo da oração que concorda com o verbo.</div>
+<canvas id="gameCanvas"></canvas>
+
+<div id="gameOver">
+  <div style="font-size: 50px; margin-bottom: 10px;">FIM DE JOGO!</div>
+  <div id="finalScore">Pontuação: 0</div>
+  <button id="restartBtn">Jogar Novamente</button>
+</div>
+
+<script>
+  const canvas = document.getElementById('gameCanvas');
+  const ctx = canvas.getContext('2d');
+  const scoreEl = document.getElementById('score');
+  const livesEl = document.getElementById('lives');
+  const questionEl = document.getElementById('question');
+  const gameOverEl = document.getElementById('gameOver');
+  const finalScoreEl = document.getElementById('finalScore');
+  const restartBtn = document.getElementById('restartBtn');
+
+  // UI
+  let score = 0;
+  let lives = 3;
+  let gameActive = true;
+
+  function resizeCanvas() {
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+  }
+  window.addEventListener('resize', resizeCanvas);
+  resizeCanvas();
+
+  // Banco de perguntas
+  const questions = [
+    "O sujeito é o termo da oração que concorda com o verbo.",
+    "A vírgula nunca separa o sujeito do verbo.",
+    "'Rapidamente' é um adjunto adverbial de modo.",
+    "O predicado é tudo o que se diz sobre o sujeito.",
+    "Objeto direto não exige preposição.",
+    "O verbo é o centro do predicado.",
+    "Artigos são palavras variáveis.",
+    "Pronomes substituem substantivos.",
+    "Advérbios modificam verbos, adjetivos ou outros advérbios.",
+    "Conjunções ligam orações ou palavras."
+  ];
+  const answers = [true, false, true, true, true, true, true, true, true, true];
+
+  let bubbles = [];
+  const particles = [];
+  const feedbacks = [];
+  const stars = []; // efeito ao errar
+
+  // Criar fundo animado (nuvens)
+  const clouds = [];
+  for (let i = 0; i < 5; i++) {
+    clouds.push({
+      x: Math.random() * canvas.width,
+      y: 50 + Math.random() * 200,
+      speed: 0.2 + Math.random() * 0.3,
+      size: 30 + Math.random() * 40
+    });
+  }
+
+  function drawBackground() {
+    // Nuvens suaves
+    clouds.forEach(c => {
+      c.x += c.speed;
+      if (c.x > canvas.width + 100) c.x = -100;
+      ctx.globalAlpha = 0.3;
+      ctx.beginPath();
+      ctx.arc(c.x, c.y, c.size, 0, Math.PI * 2);
+      ctx.arc(c.x + c.size * 0.6, c.y - c.size * 0.2, c.size * 0.8, 0, Math.PI * 2);
+      ctx.arc(c.x + c.size * 1.2, c.y, c.size * 0.7, 0, Math.PI * 2);
+      ctx.fillStyle = 'white';
+      ctx.fill();
+    });
+    ctx.globalAlpha = 1;
+  }
+
+  function loadNewQuestion() {
+    if (!gameActive) return;
+    const idx = Math.floor(Math.random() * questions.length);
+    questionEl.textContent = questions[idx];
+    const centerX = canvas.width / 2;
+    const startY = canvas.height * 0.7;
+
+    bubbles = [
+      {
+        x: centerX - 80,
+        y: startY,
+        radius: 45,
+        color: '#4CAF50',
+        label: 'VERDADEIRO',
+        isFalse: false,
+        vy: -1.5,
+        gravity: 0.015,
+        phase: 0,
+        popped: false,
+        reachedTop: false,
+        pulse: 0
+      },
+      {
+        x: centerX + 80,
+        y: startY,
+        radius: 45,
+        color: '#F44336',
+        label: 'FALSO',
+        isFalse: true,
+        vy: -1.5,
+        gravity: 0.015,
+        phase: 0.5,
+        popped: false,
+        reachedTop: false,
+        pulse: 0
+      }
+    ];
+  }
+
+  function updateBubbles() {
+    for (let i = bubbles.length - 1; i >= 0; i--) {
+      const b = bubbles[i];
+      if (b.popped) continue;
+
+      b.pulse += 0.1;
+      b.phase += 0.03;
+      b.x += Math.sin(b.phase) * 0.7;
+
+      b.vy += b.gravity;
+      b.y += b.vy;
+
+      if (b.y < 100 && !b.reachedTop) {
+        b.reachedTop = true;
+        b.vy = 0.2;
+      }
+
+      // Se cair, perde vida
+      if (b.y > canvas.height + 100) {
+        b.popped = true;
+        loseLife();
+      }
+    }
+  }
+
+  function drawBubbles() {
+    bubbles.forEach(b => {
+      if (b.popped) return;
+
+      // Efeito de pulsação (brilho)
+      const pulseOffset = Math.sin(b.pulse) * 3;
+      const r = b.radius + pulseOffset;
+
+      ctx.save();
+      ctx.shadowColor = b.color;
+      ctx.shadowBlur = 20;
+      ctx.shadowOffsetX = 0;
+      ctx.shadowOffsetY = 0;
+
+      // Brilho externo
+      const grad = ctx.createRadialGradient(b.x, b.y, 0, b.x, b.y, r + 20);
+      grad.addColorStop(0, b.color);
+      grad.addColorStop(1, 'transparent');
+      ctx.fillStyle = grad;
+      ctx.globalAlpha = 0.4;
+      ctx.beginPath();
+      ctx.arc(b.x, b.y, r + 10, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Corpo da bolha
+      ctx.beginPath();
+      ctx.arc(b.x, b.y, r, 0, Math.PI * 2);
+      ctx.fillStyle = b.color;
+      ctx.globalAlpha = 0.9;
+      ctx.fill();
+
+      // Brilho interno
+      const inner = ctx.createRadialGradient(
+        b.x - r * 0.3, b.y - r * 0.3, 1,
+        b.x, b.y, r
+      );
+      inner.addColorStop(0, 'rgba(255,255,255,0.95)');
+      inner.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = inner;
+      ctx.fill();
+
+      // Texto
+      ctx.font = 'bold 20px Arial';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = 'white';
+      ctx.globalAlpha = 1;
+      ctx.fillText(b.label, b.x, b.y);
+
+      ctx.restore();
+    });
+  }
+
+  function createSoapParticles(x, y, color, isCorrect = true) {
+    const count = isCorrect ? 35 : 20;
+    for (let i = 0; i < count; i++) {
+      const angle = Math.random() * Math.PI * 2;
+      const speed = isCorrect ? 1 + Math.random() * 2 : 0.5 + Math.random();
+      particles.push({
+        x, y,
+        radius: Math.random() * 5 + 2,
+        color: isCorrect ? color : '#ff5252',
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed - (isCorrect ? 1 : 0.5),
+        gravity: 0.08,
+        life: isCorrect ? 70 : 50,
+        maxLife: isCorrect ? 70 : 50
+      });
+    }
+
+    if (!isCorrect) {
+      // Estrelas ao errar
+      for (let i = 0; i < 8; i++) {
+        stars.push({
+          x: x,
+          y: y,
+          size: 10,
+          angle: (i / 8) * Math.PI * 2,
+          life: 40
+        });
+      }
+    }
+  }
+
+  function updateParticles() {
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+      p.vx *= 0.98;
+      p.vy += p.gravity;
+      p.x += p.vx;
+      p.y += p.vy;
+      p.life--;
+      if (p.life <= 0) particles.splice(i, 1);
+    }
+
+    for (let i = stars.length - 1; i >= 0; i--) {
+      stars[i].life--;
+      if (stars[i].life <= 0) stars.splice(i, 1);
+    }
+  }
+
+  function drawParticles() {
+    particles.forEach(p => {
+      ctx.globalAlpha = p.life / p.maxLife;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
+      ctx.fillStyle = p.color;
+      ctx.fill();
+    });
+
+    // Desenhar estrelas
+    stars.forEach(s => {
+      ctx.globalAlpha = s.life / 40;
+      ctx.fillStyle = '#ff5252';
+      ctx.beginPath();
+      for (let i = 0; i < 5; i++) {
+        const angle = s.angle + i * (Math.PI * 2 / 5);
+        const x = s.x + Math.cos(angle) * s.size;
+        const y = s.y + Math.sin(angle) * s.size;
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.closePath();
+      ctx.fill();
+    });
+    ctx.globalAlpha = 1;
+  }
+
+  function createFeedback(x, y, isCorrect) {
+    feedbacks.push({
+      x, y,
+      text: isCorrect ? 'ACERTOU! ✅' : 'ERROU! ❌',
+      color: isCorrect ? '#2E7D32' : '#C62828',
+      size: 30,
+      vy: -2,
+      life: 100,
+      isCorrect
+    });
+  }
+
+  function updateFeedbacks() {
+    for (let i = feedbacks.length - 1; i >= 0; i--) {
+      const f = feedbacks[i];
+      f.y += f.vy;
+      f.life--;
+      if (f.life <= 0) feedbacks.splice(i, 1);
+    }
+  }
+
+  function drawFeedbacks() {
+    feedbacks.forEach(f => {
+      const alpha = Math.min(1, f.life / 60);
+      ctx.globalAlpha = alpha;
+      ctx.font = `bold ${f.size}px Arial`;
+      ctx.textAlign = 'center';
+
+      // Brilho colorido
+      ctx.shadowColor = f.color;
+      ctx.shadowBlur = 16;
+      ctx.fillStyle = 'white';
+      ctx.fillText(f.text, f.x, f.y);
+      ctx.shadowBlur = 0;
+
+      ctx.globalAlpha = 1;
+    });
+  }
+
+  function addScore(points) {
+    score += points;
+    scoreEl.textContent = score;
+  }
+
+  function loseLife() {
+    lives--;
+    livesEl.textContent = lives;
+    if (lives <= 0) {
+      endGame();
+    }
+  }
+
+  function endGame() {
+    gameActive = false;
+    finalScoreEl.textContent = `Pontuação: ${score}`;
+    gameOverEl.style.display = 'flex';
+  }
+
+  function restartGame() {
+    score = 0;
+    lives = 3;
+    scoreEl.textContent = score;
+    livesEl.textContent = lives;
+    gameActive = true;
+    gameOverEl.style.display = 'none';
+    loadNewQuestion();
+  }
+
+  restartBtn.addEventListener('click', restartGame);
+
+  function checkBubbleHit(x, y) {
+    if (!gameActive) return;
+    for (let i = 0; i < bubbles.length; i++) {
+      const b = bubbles[i];
+      if (b.popped) continue;
+
+      const dx = x - b.x;
+      const dy = y - b.y;
+      const distance = Math.sqrt(dx * dx + dy * dy);
+
+      if (distance < b.radius) {
+        const currentQuestion = questionEl.textContent;
+        const currentIndex = questions.indexOf(currentQuestion);
+        const correctAnswer = answers[currentIndex];
+        const isCorrect = (b.isFalse === false && correctAnswer === true) ||
+                          (b.isFalse === true && correctAnswer === false);
+
+        b.popped = true;
+
+        if (isCorrect) {
+          addScore(10);
+          createSoapParticles(b.x, b.y, b.color, true);
+          createFeedback(b.x, b.y - 50, true);
+          setTimeout(loadNewQuestion, 1300);
+        } else {
+          loseLife();
+          createSoapParticles(b.x, b.y, b.color, false);
+          createFeedback(b.x, b.y - 50, false);
+          setTimeout(() => {
+            if (gameActive) loadNewQuestion();
+          }, 1300);
+        }
+        return true;
+      }
+    }
+    return false;
+  }
+
+  // Controles
+  function getCanvasPos(clientX, clientY) {
+    const rect = canvas.getBoundingClientRect();
+    return {
+      x: clientX - rect.left,
+      y: clientY - rect.top
+    };
+  }
+
+  canvas.addEventListener('mousedown', (e) => {
+    const pos = getCanvasPos(e.clientX, e.clientY);
+    checkBubbleHit(pos.x, pos.y);
+  });
+
+  canvas.addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    const touch = e.touches[0];
+    const pos = getCanvasPos(touch.clientX, touch.clientY);
+    checkBubbleHit(pos.x, pos.y);
+  });
+
+  canvas.addEventListener('touchmove', (e) => {
+    e.preventDefault();
+    const touch = e.touches[0];
+    const pos = getCanvasPos(touch.clientX, touch.clientY);
+    checkBubbleHit(pos.x, pos.y);
+  });
+
+  function gameLoop() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    drawBackground();
+    updateBubbles();
+    updateParticles();
+    updateFeedbacks();
+    drawBubbles();
+    drawParticles();
+    drawFeedbacks();
+    requestAnimationFrame(gameLoop);
+  }
+
+  // Iniciar
+  loadNewQuestion();
+  gameLoop();
+</script>
+</body>
+</html>
